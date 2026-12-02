@@ -7,10 +7,15 @@ import type { StaffRole } from "@/lib/roles"
  * Dashboard tier (admin / teacher / supervisor) is stored in this app's own
  * `senior_staff_roles` table so changing it here never touches what Toddle
  * means by "Admin".
+ *
+ * This file is shared with the browser, so it only reads. Xano refuses a
+ * change to either table without the staff-list service key, which only the
+ * server holds: the two writes below go through /api/staff (see
+ * lib/staff.server.ts).
  */
-const TEACHERS_ENDPOINT = "https://xsc3-mvx7-r86m.n7e.xano.io/api:fJsHVIeC/teachers"
+export const TEACHERS_ENDPOINT = "https://xsc3-mvx7-r86m.n7e.xano.io/api:fJsHVIeC/teachers"
 
-const STAFF_ROLES_ENDPOINT = "https://xsc3-mvx7-r86m.n7e.xano.io/api:psozOWLd/senior_staff_roles"
+export const STAFF_ROLES_ENDPOINT = "https://xsc3-mvx7-r86m.n7e.xano.io/api:psozOWLd/senior_staff_roles"
 
 export interface StaffMember {
   id: string
@@ -54,7 +59,7 @@ function isStaffRoleValue(v: unknown): v is StaffRole {
   return v === "admin" || v === "teacher" || v === "supervisor"
 }
 
-function toStaffMember(t: StaffMember): StaffMember {
+export function toStaffMember(t: StaffMember): StaffMember {
   return {
     id: String(t.id),
     email: t.email,
@@ -104,52 +109,27 @@ export function effectiveStaffRole(
 }
 
 /**
- * Sets a staff member's tier. Creates or updates their override row, or
- * removes it when the requested tier is what Toddle's column already implies
- * (so the table only holds real exceptions). Returns the new override list.
+ * Sets a staff member's tier. The server creates or updates their override
+ * row, or removes it when the requested tier is what Toddle's column already
+ * implies (so the table only holds real exceptions). Returns the new override
+ * list, or null when it didn't save.
  */
 export async function setStaffRole(
-  member: Pick<StaffMember, "id" | "role">,
-  role: StaffRole,
-  overrides: StaffRoleOverride[]
+  member: Pick<StaffMember, "id">,
+  role: StaffRole
 ): Promise<StaffRoleOverride[] | null> {
-  const existing = overrides.find((x) => String(x.teachers_id) === String(member.id))
-  const others = overrides.filter((x) => x !== existing)
-  const isDefault = role === staffRoleFromToddle(member.role)
-
   try {
-    if (isDefault) {
-      if (!existing) return overrides
-      const res = await fetch(`${STAFF_ROLES_ENDPOINT}/${existing.id}`, { method: "DELETE" })
-      return res.ok ? others : null
-    }
-    if (existing) {
-      const res = await fetch(`${STAFF_ROLES_ENDPOINT}/${existing.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role }),
-      })
-      if (!res.ok) return null
-      return [...others, { ...existing, role }]
-    }
-    const res = await fetch(STAFF_ROLES_ENDPOINT, {
+    const res = await fetch("/api/staff/role", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ teachers_id: member.id, role }),
+      body: JSON.stringify({ teachers_id: String(member.id), role }),
     })
     if (!res.ok) return null
-    const created = (await res.json()) as StaffRoleOverride
-    return [...others, created]
+    const data = (await res.json()) as { overrides?: unknown }
+    return Array.isArray(data.overrides) ? (data.overrides as StaffRoleOverride[]) : null
   } catch {
     return null
   }
-}
-
-/** The value written to Toddle's role column for a new staff member. Only
- *  admins are "Admin" in Toddle; supervisors are teachers there and get their
- *  tier from an override row. */
-function toddleRoleFor(role: StaffRole): string {
-  return role === "admin" ? "Admin" : "Teacher"
 }
 
 export type AddStaffResult =
@@ -168,46 +148,16 @@ export async function addStaffMember(data: {
   email: string
   role: StaffRole
 }): Promise<AddStaffResult> {
-  const email = data.email.trim().toLowerCase()
-  const fields = {
-    firstName: data.firstName.trim(),
-    lastName: data.lastName.trim(),
-    role: toddleRoleFor(data.role),
-    isArchived: false,
-  }
-
   try {
-    // The cached list skips archived rows, so read the table fresh.
-    const listRes = await fetch(TEACHERS_ENDPOINT)
-    if (!listRes.ok) return { ok: false, error: "Couldn't reach Toddle — please try again." }
-    const rows = await listRes.json()
-    const existing = Array.isArray(rows)
-      ? (rows as StaffMember[]).find((t) => t.email?.trim().toLowerCase() === email)
-      : undefined
-
-    if (existing && existing.isArchived !== true) {
-      return { ok: false, error: `${staffName(existing)} is already on staff.` }
-    }
-
-    const res = existing
-      ? await fetch(`${TEACHERS_ENDPOINT}/${existing.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(fields),
-        })
-      : await fetch(TEACHERS_ENDPOINT, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...fields, email }),
-        })
-    if (!res.ok) return { ok: false, error: "Toddle didn't accept the new staff member — please try again." }
-
-    const saved = (await res.json().catch(() => null)) as StaffMember | null
-    const id = saved?.id ?? existing?.id
-    if (id == null) return { ok: false, error: "Toddle didn't return the new staff member — refresh to check." }
-    const member = toStaffMember({ ...existing, ...saved, ...fields, email, id } as StaffMember)
-    return { ok: true, member, reactivated: !!existing }
+    const res = await fetch("/api/staff", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    })
+    const result = (await res.json().catch(() => null)) as AddStaffResult | null
+    if (result && typeof result.ok === "boolean") return result
+    return { ok: false, error: "Couldn't add the staff member — please try again." }
   } catch {
-    return { ok: false, error: "Couldn't reach Toddle — please try again." }
+    return { ok: false, error: "Couldn't reach the server — please try again." }
   }
 }

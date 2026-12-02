@@ -102,7 +102,7 @@ export function StaffManager() {
 
   const change = async (member: StaffMember, role: StaffRole) => {
     setBusyId(member.id)
-    const next = await setStaffRole(member, role, overrides)
+    const next = await setStaffRole(member, role)
     setBusyId(null)
     if (!next) {
       toast.error("Couldn't change the role — please try again.")
@@ -143,7 +143,7 @@ export function StaffManager() {
       // The person exists either way, so a failure here only downgrades the toast.
       let tierSet = true
       if (effectiveStaffRole(member, overrides) !== form.role) {
-        const next = await setStaffRole(member, form.role, overrides)
+        const next = await setStaffRole(member, form.role)
         if (next) cache.setOverrides(next)
         else tierSet = false
       }
