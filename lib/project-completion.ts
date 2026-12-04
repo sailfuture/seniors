@@ -1,6 +1,6 @@
 import { cachedFetch } from "@/lib/cached-fetch"
 import { BUSINESSTHESIS_API_CONFIG } from "@/lib/form-api-config"
-import { fetchAllProjectLocks } from "@/lib/project-lock"
+import { fetchAllProjectLocks } from "@/lib/project-lock-core"
 
 interface TemplateRow {
   id: number
