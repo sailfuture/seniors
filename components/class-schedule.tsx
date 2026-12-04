@@ -16,7 +16,6 @@ import {
   defaultYear,
   formatCalendarDate,
   formatDateRange,
-  formatEventTime,
   meetingOutlook,
   schoolNow,
   termsOfYear,
@@ -26,7 +25,6 @@ import {
   type DateWindow,
   type MeetingSession,
   type SchoolCalendar,
-  type SchoolEvent,
 } from "@/lib/school-calendar"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
@@ -307,8 +305,7 @@ export function ScheduleCard({
                               ) : session.status === "unknown" ? (
                                 <span className="text-muted-foreground">Not on the school calendar yet</span>
                               ) : (
-                                <span className="flex flex-col gap-1">
-                                  <span className="flex items-center gap-2">
+                                <span className="flex items-center gap-2">
                                     <HugeiconsIcon
                                       icon={session.conflict ? Alert02Icon : CheckmarkCircle02Icon}
                                       strokeWidth={2}
@@ -330,8 +327,6 @@ export function ScheduleCard({
                                         className="text-muted-foreground ml-auto size-4 shrink-0"
                                       />
                                     )}
-                                  </span>
-                                  <SessionEvents events={session.events} past={session.isPast} />
                                 </span>
                               )}
                             </TableCell>
@@ -353,20 +348,5 @@ export function ScheduleCard({
         )}
       </CardContent>
     </Card>
-  )
-}
-
-/** The school events that collide with a class session. */
-function SessionEvents({ events, past }: { events: SchoolEvent[]; past: boolean }) {
-  if (events.length === 0) return null
-  return (
-    <span className={cn("flex flex-col gap-0.5 text-xs", past ? "text-muted-foreground" : "text-amber-800 dark:text-amber-300")}>
-      {events.map((e) => (
-        <span key={e.id}>
-          <span className="font-medium">{e.title}</span>
-          <span className="opacity-80"> · {formatEventTime(e)}</span>
-        </span>
-      ))}
-    </span>
   )
 }

@@ -49,6 +49,7 @@ import { formatYearGroup } from "@/lib/year-group"
 import type { FormApiConfig } from "@/lib/form-api-config"
 import { fetchAllProjectLocks, lockProject, unlockProject, type ProjectLockStatus } from "@/lib/project-lock"
 import { cachedFetch } from "@/lib/cached-fetch"
+import { fullyCompleteStudents, noInputTypeIdsOf } from "@/lib/project-completion"
 import {
   advisorAllowsProduct,
   advisorName,
@@ -274,33 +275,25 @@ export function StudentRoster({
 
       // Question types flagged noInput (headers etc.) never require answers,
       // so they don't count toward a section being fully complete.
-      const noInput = new Set<number>()
-      if (typesRes.ok) {
-        const types = await typesRes.json()
-        if (Array.isArray(types)) {
-          for (const t of types as { id: number; noInput?: boolean }[]) if (t.noInput) noInput.add(t.id)
-        }
-      }
+      const noInput = noInputTypeIdsOf(typesRes.ok ? await typesRes.json() : null)
 
       // Only questions that still exist on the form can produce review work;
       // responses on archived/unpublished questions are unreachable in the
       // section view and must not badge the roster. The same live set drives
-      // the per-section totals for the "everything approved" check, matching
-      // the sidebar's green-check rule.
+      // the "everything approved" check (lib/project-completion.ts), which
+      // matches the sidebar's green-check rule.
       const liveTemplateIds = new Set<number>()
       const templateToSection = new Map<number, number>()
-      const sectionTotal = new Map<number, number>()
+      let templates: { id: number; isArchived?: boolean; isPublished?: boolean; [key: string]: unknown }[] = []
       if (templateRes.ok) {
-        const templates = await templateRes.json()
-        if (Array.isArray(templates)) {
-          for (const t of templates as { id: number; isArchived?: boolean; isPublished?: boolean; question_types_id?: number; [key: string]: unknown }[]) {
+        const data = await templateRes.json()
+        if (Array.isArray(data)) {
+          templates = data
+          for (const t of templates) {
             if (t.isArchived || !t.isPublished) continue
             liveTemplateIds.add(t.id)
             const sec = Number(t[sectionIdField])
-            if (!sec) continue
-            templateToSection.set(t.id, sec)
-            if (t.question_types_id != null && noInput.has(t.question_types_id)) continue
-            sectionTotal.set(sec, (sectionTotal.get(sec) ?? 0) + 1)
+            if (sec) templateToSection.set(t.id, sec)
           }
         }
       }
@@ -321,21 +314,9 @@ export function StudentRoster({
         const responses = await reviewsRes.json()
         if (Array.isArray(responses)) {
           const counts = new Map<string, number>()
-          const completeBySection = new Map<string, Map<number, number>>()
           for (const r of responses) {
             if (r.isArchived) continue
             const sid = String(r.students_id)
-            if (r.isComplete) {
-              const sec = templateToSection.get(Number(r[templateIdField]))
-              if (sec) {
-                let m = completeBySection.get(sid)
-                if (!m) {
-                  m = new Map()
-                  completeBySection.set(sid, m)
-                }
-                m.set(sec, (m.get(sec) ?? 0) + 1)
-              }
-            }
             if (!r.readyReview || r.isComplete || r.revisionNeeded) continue
             if (!liveTemplateIds.has(Number(r[templateIdField]))) continue
             const reviewSection = templateToSection.get(Number(r[templateIdField]))
@@ -346,14 +327,9 @@ export function StudentRoster({
 
           // A student is fully done when every section that has input
           // questions has all of them approved (isComplete).
-          const done = new Set<string>()
-          const requiredSections = [...sectionTotal.entries()].filter(([, total]) => total > 0)
-          if (requiredSections.length > 0) {
-            for (const [sid, bySection] of completeBySection) {
-              if (requiredSections.every(([sec, total]) => (bySection.get(sec) ?? 0) >= total)) done.add(sid)
-            }
-          }
-          setAllComplete(done)
+          setAllComplete(
+            fullyCompleteStudents({ responses, templates, noInputTypeIds: noInput, templateIdField, sectionIdField })
+          )
         }
       }
     } catch {

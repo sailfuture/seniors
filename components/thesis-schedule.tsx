@@ -41,6 +41,7 @@ import {
 } from "@/lib/thesis-meetings"
 import { absenceDays, absenceOn, fetchStudentAbsences, type StudentAbsence } from "@/lib/student-absences"
 import { relativeTime } from "@/lib/format-time"
+import { fetchFinishedThesisStudents } from "@/lib/project-completion"
 import {
   CLASS_MEETING,
   addDays,
@@ -387,6 +388,13 @@ function useMeetingPlanner(advisorId: string | number | null | undefined, askedD
     queryFn: fetchStudentAbsences,
     staleTime: 5 * 60_000,
   }).data
+  // Students whose thesis is locked or fully approved need no more meetings,
+  // so they leave the list. Until this loads (or if it can't), no one is hidden.
+  const finished = useQuery({
+    queryKey: ["thesis-finished-students"],
+    queryFn: fetchFinishedThesisStudents,
+    staleTime: 5 * 60_000,
+  }).data
 
   const rows = useMemo<StudentRow[] | null>(() => {
     const advisors = advisorsQuery.data
@@ -408,6 +416,7 @@ function useMeetingPlanner(advisorId: string | number | null | undefined, askedD
       : null
     return students
       .filter((s) => (advisedIds ? advisedIds.has(String(s.id)) : classYearOf(s) === year))
+      .filter((s) => !finished?.has(String(s.id)))
       .map((student) => {
         const mine = assignments
           .filter((a) => a.type === "business-thesis" && String(a.students_id) === String(student.id))
@@ -423,7 +432,7 @@ function useMeetingPlanner(advisorId: string | number | null | undefined, askedD
         }
       })
       .sort((x, y) => attentionRank(x, now) - attentionRank(y, now) || studentName(x.student).localeCompare(studentName(y.student)))
-  }, [advisorsQuery.data, assignmentsQuery.data, studentsQuery.data, data, meetings, now, scoped, advisorId])
+  }, [advisorsQuery.data, assignmentsQuery.data, studentsQuery.data, data, meetings, now, scoped, advisorId, finished])
 
   /** Null while the meetings are still loading. */
   const canBook = data ? data.canBook === true : null
