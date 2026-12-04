@@ -163,6 +163,13 @@ export async function GET(req: Request) {
       outLabel: absenceDays(absence, today),
       partial: absence.partial,
       markedToday: absence.source === "attendance",
+      // Tagged at booking; an older meeting with a Meet link was a video call.
+      format:
+        event.tags.format === "in-person" || event.tags.format === "video"
+          ? event.tags.format
+          : event.meetUrl
+            ? "video"
+            : undefined,
       replyTo: courseTeachers.map((t) => lower(t.email)).filter(Boolean),
     })
     if (error) {

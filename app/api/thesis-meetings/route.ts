@@ -34,6 +34,7 @@ import {
 import { courseTeacherRecipients, sendBookingConfirmation } from "@/lib/thesis-meeting-email.server"
 import { APP_EVENT_TAG, FORMAT_TAG, LOGGED_TAG, advisorScope, longDate, lower, toMeeting } from "@/lib/thesis-meetings.server"
 import { absenceOn } from "@/lib/student-absences"
+import { fetchFinishedThesisStudents } from "@/lib/project-completion"
 import { loadStudentAbsences } from "@/lib/student-absences.server"
 import {
   MEETING_FORMAT_PHRASE,
@@ -65,6 +66,9 @@ import {
  * The adults also get the app's own confirmation email. A class day the
  * school calendar closes, or puts an event on during class, can't be booked,
  * and neither can a day school attendance has the student out for.
+ *
+ * A student whose Business Thesis is locked or fully approved is finished:
+ * nothing more can be booked or logged for them.
  *
  * POST with `logged: true` records a meeting that already happened instead:
  * any day in the last year or so, at any time, in person or by video. It goes
@@ -256,7 +260,7 @@ export async function POST(req: Request) {
   }
 
   const advisorId = Number(session.user.advisors_id)
-  const [students, scope, blocked] = await Promise.all([
+  const [students, scope, blocked, finished] = await Promise.all([
     fetchActiveStudents(),
     staff
       ? Promise.all([fetchAdvisors(), fetchAdvisorAssignments()]).then(([advisors, assignments]) => ({
@@ -268,11 +272,17 @@ export async function POST(req: Request) {
       : advisorScope(advisorId),
     // What the school calendar says about a day only matters ahead of time.
     logged ? null : blockedOn(date),
+    // Locked or fully approved: the thesis is done, so no more meetings.
+    // A source that can't be read finishes no one.
+    fetchFinishedThesisStudents().catch(() => new Set<string>()),
   ])
   const student = students.find((s) => String(s.id) === studentId)
   if (!student) return refuse("That student isn’t on the roster.", 404)
   if (scope.thesisStudentIds && !scope.thesisStudentIds.has(studentId)) {
     return refuse("You can only book meetings with the students you advise.", 403)
+  }
+  if (finished.has(studentId)) {
+    return refuse(`${studentName(student)}’s Business Thesis is finished, so no more meetings can be added for them.`, 409)
   }
   const studentEmail = lower(student.studentEmail)
   if (!studentEmail) return refuse("That student has no school email to invite.", 422)

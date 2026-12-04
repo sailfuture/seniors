@@ -1,7 +1,16 @@
 import { Resend } from "resend"
 import { APP_URL, escapeHtml, renderBrandedEmail } from "@/lib/email-template"
 import { fetchStaff } from "@/lib/staff"
-import { MEETING_FORMAT_PHRASE, type MeetingFormat } from "@/lib/thesis-meetings"
+import type { MeetingFormat } from "@/lib/thesis-meetings"
+
+/** The type in a subject line. */
+const MEETING_TYPE_SHORT: Record<MeetingFormat, string> = { "in-person": "in person", video: "virtual" }
+
+/** The "Meeting type" line every meeting email carries. */
+const MEETING_TYPE: Record<MeetingFormat, string> = {
+  "in-person": "In person",
+  video: "Virtual (Google Meet)",
+}
 
 /**
  * The app's own emails about thesis meetings.
@@ -81,7 +90,7 @@ export function bookingConfirmationHtml(c: BookingConfirmation): string {
   const how = c.format === "video" ? "video call" : "in-person meeting"
   return renderBrandedEmail({
     title: "Thesis meeting booked",
-    subtitle: `${c.studentName} · ${c.dateLabel} · ${c.format === "video" ? "Video call" : "In person"}`,
+    subtitle: `${c.studentName} · ${c.dateLabel} · ${MEETING_TYPE[c.format]}`,
     preheader: `${c.studentName}, ${c.dateLabel}, ${c.timeLabel} Eastern`,
     paragraphs: [
       `<strong>${escapeHtml(c.bookedBy)}</strong> booked a Business Thesis ${how} with <strong>${student}</strong> during the senior class.`,
@@ -96,12 +105,13 @@ export function bookingConfirmationHtml(c: BookingConfirmation): string {
     ],
     tiles: [
       { label: "Student", body: c.studentName },
+      { label: "Meeting type", body: MEETING_TYPE[c.format] },
       { label: "When", body: `${c.dateLabel}, ${c.timeLabel} Eastern` },
       {
         label: c.advisorNames.length > 1 ? "Thesis advisors" : "Thesis advisor",
         body: c.advisorNames.length ? c.advisorNames.join(", ") : "None assigned yet",
       },
-      { label: "Where", body: c.format === "video" ? "Video call on Google Meet" : `In person at ${c.location}` },
+      { label: "Where", body: c.format === "video" ? "Google Meet (link above)" : c.location },
     ],
     cta: { label: "Open the calendar invite", url: c.eventUrl || `${APP_URL}/schedule` },
     footnote: `To cancel this meeting, open the <a href="${APP_URL}/schedule" style="color:#0d2345;">Schedule page</a> in the SailFuture Academy Senior Dashboard. Replies to this email go to ${escapeHtml(c.bookedBy)}.`,
@@ -122,7 +132,7 @@ export async function sendBookingConfirmation(c: BookingConfirmation): Promise<s
       from: FROM,
       to,
       ...(c.replyTo ? { replyTo: c.replyTo } : {}),
-      subject: `Thesis meeting booked (${MEETING_FORMAT_PHRASE[c.format]}): ${c.studentName}, ${c.dateLabel}`,
+      subject: `Thesis meeting booked (${MEETING_TYPE_SHORT[c.format]}): ${c.studentName}, ${c.dateLabel}`,
       html: bookingConfirmationHtml(c),
     })
     return error ? error.message : null
@@ -156,6 +166,9 @@ export interface AbsenceNotice {
   partial: boolean
   /** Marked out in today's attendance, rather than told ahead of time. */
   markedToday: boolean
+  /** In person or a video call; missing for a meeting booked before the
+      app asked. */
+  format?: MeetingFormat
   /** Replies go to the senior class teachers. */
   replyTo?: string[]
 }
@@ -167,11 +180,15 @@ export function absenceNoticeHtml(n: AbsenceNotice): string {
     ? `School attendance has <strong>${student}</strong> out for part of <strong>${date}</strong>, the day of a booked Business Thesis meeting.`
     : `School attendance has <strong>${student}</strong> out of school on <strong>${date}</strong>, the day of a booked Business Thesis meeting.`
   const advice = n.partial
-    ? `${student} may still be in class at the meeting time. If you are coming in for it, please check with the senior class teachers first.`
-    : `The meeting is still on the calendar in case that changes. If you were coming in for it, please don’t make the trip without checking with the senior class teachers first.`
+    ? n.format === "video"
+      ? `${student} may still be in class at the meeting time. Please check with the senior class teachers before the call.`
+      : `${student} may still be in class at the meeting time. If you are coming in for it, please check with the senior class teachers first.`
+    : n.format === "video"
+      ? `The meeting is still on the calendar in case that changes. Please check with the senior class teachers before joining the call.`
+      : `The meeting is still on the calendar in case that changes. If you were coming in for it, please don’t make the trip without checking with the senior class teachers first.`
   return renderBrandedEmail({
     title: "Student out for a thesis meeting",
-    subtitle: `${n.studentName} · ${n.dateLabel}`,
+    subtitle: `${n.studentName} · ${n.dateLabel}${n.format ? ` · ${MEETING_TYPE[n.format]}` : ""}`,
     preheader: `${n.studentName} is out ${n.partial ? "for part of" : "on"} ${n.dateLabel}`,
     paragraphs: [
       lead,
@@ -181,6 +198,7 @@ export function absenceNoticeHtml(n: AbsenceNotice): string {
     tiles: [
       { label: "Student", body: n.studentName },
       { label: "Meeting", body: `${n.dateLabel}, ${n.timeLabel} Eastern` },
+      ...(n.format ? [{ label: "Meeting type", body: MEETING_TYPE[n.format] }] : []),
       {
         label: n.advisorNames.length > 1 ? "Thesis advisors" : "Thesis advisor",
         body: n.advisorNames.length ? n.advisorNames.join(", ") : "None assigned yet",
