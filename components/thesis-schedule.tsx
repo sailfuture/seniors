@@ -1240,7 +1240,7 @@ function BookingForm({
     const sent = result.emailed ? "Invitations and a confirmation email are on their way" : "Invitations are on their way"
     toast.success(`Booked with ${studentName(row.student)}`, {
       description: `${formatCalendarDate(date)}, ${formatSlot(startMinutes)}, ${
-        format === "video" ? "video call" : "in person"
+        format === "video" ? "virtual" : "in person"
       }. ${
         format === "in-person"
           ? `${sent}.`
@@ -1640,7 +1640,7 @@ function LogMeetingForm({
     void queryClient.invalidateQueries({ queryKey: ["thesis-meetings"] })
     toast.success(`Logged a meeting with ${studentName(row.student)}`, {
       description: `${formatCalendarDate(date)}, ${formatSlot(startMinutes)}, ${
-        format === "video" ? "video call" : "in person"
+        format === "video" ? "virtual" : "in person"
       }. It’s on the shared calendar, and no one was emailed.`,
     })
     onClose()
@@ -2681,7 +2681,7 @@ export function MeetingDetailsSheet({
                 {m.format === "in-person" && !m.meetUrl ? (
                   <span className="font-medium">In person at SailFuture Academy</span>
                 ) : m.logged && m.format === "video" && !m.meetUrl ? (
-                  <span className="font-medium">Held as a video call</span>
+                  <span className="font-medium">Held virtually</span>
                 ) : m.meetUrl ? (
                   <a
                     href={m.meetUrl}

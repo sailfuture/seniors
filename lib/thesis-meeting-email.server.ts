@@ -87,7 +87,7 @@ export interface BookingConfirmation {
 export function bookingConfirmationHtml(c: BookingConfirmation): string {
   const student = escapeHtml(c.studentName)
   const meet = c.format === "video" && c.meetUrl?.startsWith("https://") ? c.meetUrl : ""
-  const how = c.format === "video" ? "video call" : "in-person meeting"
+  const how = c.format === "video" ? "virtual meeting" : "in-person meeting"
   return renderBrandedEmail({
     title: "Thesis meeting booked",
     subtitle: `${c.studentName} · ${c.dateLabel} · ${MEETING_TYPE[c.format]}`,

@@ -22,7 +22,7 @@ export type MeetingFormat = "in-person" | "video"
 
 export const MEETING_FORMATS: { value: MeetingFormat; label: string }[] = [
   { value: "in-person", label: "In person" },
-  { value: "video", label: "Video call" },
+  { value: "video", label: "Virtual" },
 ]
 
 /** The calendar event's location for each format. */
@@ -31,10 +31,10 @@ export const MEETING_LOCATION: Record<MeetingFormat, string> = {
   video: "Google Meet",
 }
 
-/** "in person" / "video call", as it reads in a title or sentence. */
+/** "in person" / "virtual", as it reads in a title or sentence. */
 export const MEETING_FORMAT_PHRASE: Record<MeetingFormat, string> = {
   "in-person": "in person",
-  video: "video call",
+  video: "virtual",
 }
 
 /** Every thesis meeting runs an hour. */

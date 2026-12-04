@@ -373,7 +373,7 @@ export async function POST(req: Request) {
       const event = await createThesisEvent({
         summary: `Thesis meeting (${formatPhrase}): ${studentName(student)}`,
         description: [
-          format === "video" ? "Held as a video call." : "Held in person at SailFuture Academy.",
+          format === "video" ? "Held virtually." : "Held in person at SailFuture Academy.",
           `Business Thesis meeting with ${studentName(student)}${withNames.length ? ` and ${withNames.join(", ")}` : ""}.`,
           `${longDate(date)}, ${formatSlot(startMinutes)} Eastern.`,
           `Logged after it happened by ${bookedBy} in the SailFuture Academy Senior Dashboard.`,
@@ -398,7 +398,7 @@ export async function POST(req: Request) {
       summary: `Thesis meeting (${formatPhrase}): ${studentName(student)}`,
       description: [
         format === "video"
-          ? "Video call on Google Meet. The link is on this invitation."
+          ? "Virtual, on Google Meet. The link is on this invitation."
           : "In person at SailFuture Academy.",
         `Business Thesis meeting with ${studentName(student)}${withNames.length ? ` and ${withNames.join(", ")}` : ""}.`,
         `During the senior class, ${formatSlot(startMinutes)} Eastern.`,
