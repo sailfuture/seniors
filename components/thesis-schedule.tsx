@@ -2008,7 +2008,7 @@ function UpcomingCard({
                 <TableHead>Time</TableHead>
                 <TableHead>Student</TableHead>
                 {!forAdvisor && <TableHead>Advisor</TableHead>}
-                <TableHead className={anyCancelable ? undefined : "pr-6"}>Video call</TableHead>
+                <TableHead className={anyCancelable ? undefined : "pr-6"}>Meet link</TableHead>
                 {anyCancelable && (
                   <TableHead className="w-0 pr-6">
                     <span className="sr-only">Cancel</span>
@@ -2325,7 +2325,7 @@ function StudentMeetingsSheet({
                     <TableHead className="pl-4">Date</TableHead>
                     <TableHead>Time</TableHead>
                     <TableHead className="pr-4">Status</TableHead>
-                    {anyJoinable && <TableHead className="pr-4">Video call</TableHead>}
+                    {anyJoinable && <TableHead className="pr-4">Meet link</TableHead>}
                     {anyCancelable && <TableHead className="w-0 pr-4" />}
                   </TableRow>
                 </TableHeader>
@@ -2676,7 +2676,7 @@ export function MeetingDetailsSheet({
                 <MeetingStateBadge state={state} />
                 {m.logged && <LoggedNote />}
               </dd>
-              <dt className="text-muted-foreground">{m.format === "in-person" ? "Where" : "Video call"}</dt>
+              <dt className="text-muted-foreground">{m.format === "in-person" ? "Where" : "Meet link"}</dt>
               <dd className="min-w-0">
                 {m.format === "in-person" && !m.meetUrl ? (
                   <span className="font-medium">In person at SailFuture Academy</span>
