@@ -16,6 +16,27 @@
 import type { RosterStudent } from "@/lib/students"
 import { CLASS_MEETING, formatMinutes } from "@/lib/school-calendar"
 
+/** Where a booked meeting happens: in person at school, or a video call on
+    Google Meet. Only a video call gets a Meet link. */
+export type MeetingFormat = "in-person" | "video"
+
+export const MEETING_FORMATS: { value: MeetingFormat; label: string }[] = [
+  { value: "in-person", label: "In person" },
+  { value: "video", label: "Video call" },
+]
+
+/** The calendar event's location for each format. */
+export const MEETING_LOCATION: Record<MeetingFormat, string> = {
+  "in-person": "SailFuture Academy",
+  video: "Google Meet",
+}
+
+/** "in person" / "video call", as it reads in a title or sentence. */
+export const MEETING_FORMAT_PHRASE: Record<MeetingFormat, string> = {
+  "in-person": "in person",
+  video: "video call",
+}
+
 /** Every thesis meeting runs an hour. */
 export const MEETING_MINUTES = 60
 
@@ -59,9 +80,12 @@ export interface ThesisMeeting {
   /** Emails written in the event's description (a booking form's answers),
    *  so a student who booked with a different address can still match. */
   mentions: string[]
-  /** The meeting's Google Meet link. Every meeting booked in the app has
-   *  one; an event made by hand in Google Calendar may not. */
+  /** The meeting's Google Meet link. Video calls booked in the app have
+   *  one; in-person meetings and events made by hand may not. */
   meetUrl?: string
+  /** How it was booked in the app; missing on meetings booked before the
+   *  choice existed, and on events made by hand. */
+  format?: MeetingFormat
   /** Logged in the app after it happened, rather than booked ahead. */
   logged?: boolean
 }
@@ -106,6 +130,8 @@ export interface BookingRequest {
   date: string
   /** One of `bookingStartTimes()`; any time of day for a logged meeting. */
   startMinutes: number
+  /** In person or a video call. Ignored for a logged meeting. */
+  format?: MeetingFormat
   /** A meeting that already happened: it is recorded on the calendar and
    *  nobody is emailed. */
   logged?: true
@@ -115,8 +141,8 @@ export type BookingResult =
   | { ok: true; meeting: ThesisMeeting; /** Whether the confirmation email went out. */ emailed: boolean }
   | { ok: false; error: string }
 
-/** Books an hour with a student; Google emails the invitations, each with
-    the meeting's Google Meet link (`meeting.meetUrl`). With `logged`, it
+/** Books an hour with a student; Google emails the invitations, and a video
+    call's carry its Google Meet link (`meeting.meetUrl`). With `logged`, it
     records an hour that already happened instead, and emails no one. */
 export async function bookThesisMeeting(request: BookingRequest): Promise<BookingResult> {
   const failed = request.logged

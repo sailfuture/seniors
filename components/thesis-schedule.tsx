@@ -23,6 +23,7 @@ import { advisorAllowsProduct, advisorInitials, advisorName, type Advisor } from
 import { classYearOf, currentClassYear, studentName, type RosterStudent } from "@/lib/students"
 import { useAdvisorAssignments, useAdvisors, useStudents } from "@/lib/queries"
 import {
+  MEETING_FORMATS,
   MEETING_MINUTES,
   bookThesisMeeting,
   bookingStartTimes,
@@ -35,6 +36,7 @@ import {
   type StudentMeetings,
   type ThesisMeeting,
   type CalendarSubscription,
+  type MeetingFormat,
   type ThesisMeetingsResponse,
 } from "@/lib/thesis-meetings"
 import { absenceDays, absenceOn, fetchStudentAbsences, type StudentAbsence } from "@/lib/student-absences"
@@ -1147,6 +1149,8 @@ function BookingForm({
     return (open.find((d) => !isOut(d)) ?? open[0])?.date ?? ""
   })
   const [picked, setPicked] = useState<number | null>(null)
+  // Meetings happen during class, at school, so in person comes first.
+  const [format, setFormat] = useState<MeetingFormat>("in-person")
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -1199,20 +1203,21 @@ function BookingForm({
   const chosen = times.find((t) => t.minutes === startMinutes) ?? null
 
   const first = row?.student.firstName || "the student"
+  const invitation = format === "video" ? "an invitation with a Google Meet link" : "an invitation"
   const guests = !row
     ? null
     : forAdvisor
-      ? `Google Calendar emails an invitation with a Google Meet link to ${first}, you and the thesis supervisor.`
+      ? `Google Calendar emails ${invitation} to ${first}, you and the thesis supervisor.`
       : row.advisors.length
-        ? `Google Calendar emails an invitation with a Google Meet link to ${first}, ${row.advisors.map(advisorName).join(" and ")}, the thesis supervisor and you.`
-        : `${first} has no thesis advisor yet, so the invitation, with its Google Meet link, goes to ${first}, the thesis supervisor and you.`
+        ? `Google Calendar emails ${invitation} to ${first}, ${row.advisors.map(advisorName).join(" and ")}, the thesis supervisor and you.`
+        : `${first} has no thesis advisor yet, so ${invitation} goes to ${first}, the thesis supervisor and you.`
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!row || !date || startMinutes === null || saving || out) return
     setSaving(true)
     setError(null)
-    const result = await bookThesisMeeting({ studentId, date, startMinutes })
+    const result = await bookThesisMeeting({ studentId, date, startMinutes, format })
     if (!result.ok) {
       setSaving(false)
       setError(result.error)
@@ -1225,10 +1230,14 @@ function BookingForm({
     void queryClient.invalidateQueries({ queryKey: ["thesis-meetings"] })
     const sent = result.emailed ? "Invitations and a confirmation email are on their way" : "Invitations are on their way"
     toast.success(`Booked with ${studentName(row.student)}`, {
-      description: `${formatCalendarDate(date)}, ${formatSlot(startMinutes)}. ${
-        result.meeting.meetUrl
-          ? `${sent}, with a Google Meet link.`
-          : `${sent}. Google couldn’t add a Meet link to this one, so add it in Google Calendar if you need a video call.`
+      description: `${formatCalendarDate(date)}, ${formatSlot(startMinutes)}, ${
+        format === "video" ? "video call" : "in person"
+      }. ${
+        format === "in-person"
+          ? `${sent}.`
+          : result.meeting.meetUrl
+            ? `${sent}, with a Google Meet link.`
+            : `${sent}. Google couldn’t add a Meet link to this one, so add it in Google Calendar before the meeting.`
       }`,
     })
     onClose()
@@ -1309,6 +1318,16 @@ function BookingForm({
         </p>
       </div>
 
+      <div className="flex flex-col gap-2">
+        <Label id="booking-format-label">Where</Label>
+        <FormatField value={format} onChange={setFormat} disabled={saving} />
+        <p className="text-muted-foreground text-xs">
+          {format === "video"
+            ? "The invitation carries a Google Meet link."
+            : "At SailFuture Academy, during class. No video link is added."}
+        </p>
+      </div>
+
       {guests && <p className="text-muted-foreground text-sm">{guests}</p>}
       {error && (
         <p role="alert" className="text-destructive text-sm">
@@ -1325,6 +1344,64 @@ function BookingForm({
         </Button>
       </DialogFooter>
     </form>
+  )
+}
+
+/** In person or a video call: one choice, as a segmented control. */
+function FormatField({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: MeetingFormat
+  onChange: (f: MeetingFormat) => void
+  disabled?: boolean
+}) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([])
+  function move(from: number, step: number) {
+    const next = (from + step + MEETING_FORMATS.length) % MEETING_FORMATS.length
+    onChange(MEETING_FORMATS[next].value)
+    refs.current[next]?.focus()
+  }
+  return (
+    <div
+      role="radiogroup"
+      aria-labelledby="booking-format-label"
+      className="bg-muted inline-flex w-fit rounded-lg p-[3px]"
+    >
+      {MEETING_FORMATS.map((f, i) => {
+        const on = f.value === value
+        return (
+          <button
+            key={f.value}
+            ref={(el) => {
+              refs.current[i] = el
+            }}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            tabIndex={on ? 0 : -1}
+            disabled={disabled}
+            onClick={() => onChange(f.value)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                e.preventDefault()
+                move(i, 1)
+              } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                e.preventDefault()
+                move(i, -1)
+              }
+            }}
+            className={cn(
+              "focus-visible:ring-ring/50 h-8 rounded-md px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50",
+              on ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {f.label}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -1994,7 +2071,9 @@ function UpcomingCard({
                           </a>
                         </Button>
                       ) : (
-                        <span className="text-muted-foreground">{over ? "–" : "No link yet"}</span>
+                        <span className="text-muted-foreground">
+                          {over ? "–" : m.format === "in-person" ? "In person" : "No link yet"}
+                        </span>
                       )}
                     </TableCell>
                     {anyCancelable && (
@@ -2578,9 +2657,11 @@ export function MeetingDetailsSheet({
                 <MeetingStateBadge state={state} />
                 {m.logged && <LoggedNote />}
               </dd>
-              <dt className="text-muted-foreground">Video call</dt>
+              <dt className="text-muted-foreground">{m.format === "in-person" ? "Where" : "Video call"}</dt>
               <dd className="min-w-0">
-                {m.meetUrl ? (
+                {m.format === "in-person" && !m.meetUrl ? (
+                  <span className="font-medium">In person at SailFuture Academy</span>
+                ) : m.meetUrl ? (
                   <a
                     href={m.meetUrl}
                     target="_blank"

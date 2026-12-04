@@ -309,6 +309,8 @@ export interface NewThesisEvent {
   /** A record of a meeting that already happened: nobody is emailed, there
       is no Meet call, and each guest is marked as having accepted. */
   record?: boolean
+  /** An in-person meeting: guests are invited, but there is no Meet call. */
+  noMeet?: boolean
 }
 
 /**
@@ -355,7 +357,7 @@ export async function createThesisEvent(input: NewThesisEvent): Promise<Calendar
       ),
     })
 
-  let askedForMeet = !input.record
+  let askedForMeet = !input.record && !input.noMeet
   let res = await insert(askedForMeet)
   if (askedForMeet && res.status === 400) {
     // Nothing was created. Only a refusal of the call itself is worth a
@@ -416,14 +418,15 @@ const meetBackfillTried = new Map<string, number>()
 /**
  * Gives every meeting still to come a Google Meet link: the ones booked
  * before the app asked for one, and any made by hand in Google Calendar.
- * Past, canceled and all-day events are left as they are. Returns the list
+ * Past, canceled and all-day events are left as they are, and so is a
+ * meeting booked in the app as in person (tagged `format: in-person`). Returns the list
  * with the newly linked events in place; a failure changes nothing and is
  * not retried for fifteen minutes.
  */
 export async function ensureMeetLinks(events: CalendarEvent[], now = Date.now()): Promise<CalendarEvent[]> {
   if (now < meetBackfillBlockedUntil) return events
   const missing = events
-    .filter((e) => e.id && e.start > now && e.status !== "cancelled" && !e.meetUrl)
+    .filter((e) => e.id && e.start > now && e.status !== "cancelled" && !e.meetUrl && e.tags.format !== "in-person")
     .filter((e) => now - (meetBackfillTried.get(e.id) ?? 0) >= MEET_BACKFILL_RETRY_MS)
     .slice(0, MEET_BACKFILL_LIMIT)
   if (missing.length === 0) return events

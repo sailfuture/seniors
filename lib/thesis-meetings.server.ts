@@ -1,13 +1,22 @@
 import { fetchAdvisorAssignments, fetchAdvisors, type Advisor, type AdvisorAssignment } from "@/lib/advisors"
 import { emailsIn } from "@/lib/ics"
 import type { CalendarEvent } from "@/lib/google-calendar.server"
-import type { ThesisMeeting } from "@/lib/thesis-meetings"
+import type { MeetingFormat, ThesisMeeting } from "@/lib/thesis-meetings"
 
 /** Marks an event the app booked (`extendedProperties.private.seniorDashboard`). */
 export const APP_EVENT_TAG = "thesis-meeting"
 
 /** Marks a meeting logged after it happened (`extendedProperties.private.logged`). */
 export const LOGGED_TAG = "1"
+
+/** The tag that says whether a booking is in person or a video call
+    (`extendedProperties.private.format`). */
+export const FORMAT_TAG = "format"
+
+function formatOf(tags: Record<string, string>): MeetingFormat | undefined {
+  const f = tags[FORMAT_TAG]
+  return f === "in-person" || f === "video" ? f : undefined
+}
 
 const RESPONSE: Record<string, string> = {
   accepted: "ACCEPTED",
@@ -33,6 +42,7 @@ export function toMeeting(e: CalendarEvent): ThesisMeeting {
     mentions: emailsIn(e.description),
     ...(e.meetUrl ? { meetUrl: e.meetUrl } : {}),
     ...(e.tags.logged === LOGGED_TAG ? { logged: true } : {}),
+    ...(formatOf(e.tags) ? { format: formatOf(e.tags) } : {}),
   }
 }
 

@@ -1,6 +1,7 @@
 import { Resend } from "resend"
 import { APP_URL, escapeHtml, renderBrandedEmail } from "@/lib/email-template"
 import { fetchStaff } from "@/lib/staff"
+import { MEETING_FORMAT_PHRASE, type MeetingFormat } from "@/lib/thesis-meetings"
 
 /**
  * The app's own emails about thesis meetings.
@@ -62,6 +63,8 @@ export interface BookingConfirmation {
   dateLabel: string
   /** "12:00 – 1:00 pm" */
   timeLabel: string
+  /** In person or a video call. */
+  format: MeetingFormat
   location: string
   bookedBy: string
   /** Replies go to whoever booked. */
@@ -74,19 +77,22 @@ export interface BookingConfirmation {
 
 export function bookingConfirmationHtml(c: BookingConfirmation): string {
   const student = escapeHtml(c.studentName)
-  const meet = c.meetUrl?.startsWith("https://") ? c.meetUrl : ""
+  const meet = c.format === "video" && c.meetUrl?.startsWith("https://") ? c.meetUrl : ""
+  const how = c.format === "video" ? "video call" : "in-person meeting"
   return renderBrandedEmail({
     title: "Thesis meeting booked",
-    subtitle: `${c.studentName} · ${c.dateLabel}`,
+    subtitle: `${c.studentName} · ${c.dateLabel} · ${c.format === "video" ? "Video call" : "In person"}`,
     preheader: `${c.studentName}, ${c.dateLabel}, ${c.timeLabel} Eastern`,
     paragraphs: [
-      `<strong>${escapeHtml(c.bookedBy)}</strong> booked a Business Thesis meeting with <strong>${student}</strong> during the senior class.`,
+      `<strong>${escapeHtml(c.bookedBy)}</strong> booked a Business Thesis ${how} with <strong>${student}</strong> during the senior class.`,
       `It is on the shared Senior Thesis Meetings calendar, and Google Calendar has sent an invitation to ${student} and everyone attending.`,
       ...(meet
         ? [
-            `Anyone joining by video can use Google Meet: <a href="${escapeHtml(meet)}" style="color:#0d2345; font-weight:600;">${escapeHtml(meet.replace(/^https:\/\//, ""))}</a>. The same link is on the calendar invitation.`,
+            `Join on Google Meet: <a href="${escapeHtml(meet)}" style="color:#0d2345; font-weight:600;">${escapeHtml(meet.replace(/^https:\/\//, ""))}</a>. The same link is on the calendar invitation.`,
           ]
-        : []),
+        : c.format === "video"
+          ? ["Google couldn’t add a Meet link to this one, so add a video link in Google Calendar before the meeting."]
+          : [`It’s in person at ${escapeHtml(c.location)}, so there’s no video link.`]),
     ],
     tiles: [
       { label: "Student", body: c.studentName },
@@ -95,7 +101,7 @@ export function bookingConfirmationHtml(c: BookingConfirmation): string {
         label: c.advisorNames.length > 1 ? "Thesis advisors" : "Thesis advisor",
         body: c.advisorNames.length ? c.advisorNames.join(", ") : "None assigned yet",
       },
-      { label: "Where", body: c.location },
+      { label: "Where", body: c.format === "video" ? "Video call on Google Meet" : `In person at ${c.location}` },
     ],
     cta: { label: "Open the calendar invite", url: c.eventUrl || `${APP_URL}/schedule` },
     footnote: `To cancel this meeting, open the <a href="${APP_URL}/schedule" style="color:#0d2345;">Schedule page</a> in the SailFuture Academy Senior Dashboard. Replies to this email go to ${escapeHtml(c.bookedBy)}.`,
@@ -116,7 +122,7 @@ export async function sendBookingConfirmation(c: BookingConfirmation): Promise<s
       from: FROM,
       to,
       ...(c.replyTo ? { replyTo: c.replyTo } : {}),
-      subject: `Thesis meeting booked: ${c.studentName}, ${c.dateLabel}`,
+      subject: `Thesis meeting booked (${MEETING_FORMAT_PHRASE[c.format]}): ${c.studentName}, ${c.dateLabel}`,
       html: bookingConfirmationHtml(c),
     })
     return error ? error.message : null

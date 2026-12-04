@@ -32,14 +32,17 @@ import {
   thesisCalendarId,
 } from "@/lib/google-calendar.server"
 import { courseTeacherRecipients, sendBookingConfirmation } from "@/lib/thesis-meeting-email.server"
-import { APP_EVENT_TAG, LOGGED_TAG, advisorScope, longDate, lower, toMeeting } from "@/lib/thesis-meetings.server"
+import { APP_EVENT_TAG, FORMAT_TAG, LOGGED_TAG, advisorScope, longDate, lower, toMeeting } from "@/lib/thesis-meetings.server"
 import { absenceOn } from "@/lib/student-absences"
 import { loadStudentAbsences } from "@/lib/student-absences.server"
 import {
+  MEETING_FORMAT_PHRASE,
+  MEETING_LOCATION,
   MEETING_MINUTES,
   bookingStartTimes,
   formatSlot,
   type CalendarSubscription,
+  type MeetingFormat,
   type ThesisMeeting,
   type ThesisMeetingsResponse,
 } from "@/lib/thesis-meetings"
@@ -54,10 +57,11 @@ import {
  * themselves or the students assigned to them. Reading through the Calendar
  * API also gives any upcoming meeting without a Google Meet link one.
  *
- * POST books one: an hour inside a class session with one student. The event
- * goes on the shared calendar with a Google Meet call and the student, their
- * advisor, the thesis supervisor and whoever booked as guests, and Google
- * emails the invitations.
+ * POST books one: an hour inside a class session with one student, in person
+ * or as a video call (`format`). The event goes on the shared calendar with
+ * the student, their advisor, the thesis supervisor and whoever booked as
+ * guests, and Google emails the invitations. A video call gets a Google Meet
+ * link; an in-person meeting is at SailFuture Academy and gets none.
  * The adults also get the app's own confirmation email. A class day the
  * school calendar closes, or puts an event on during class, can't be booked,
  * and neither can a day school attendance has the student out for.
@@ -223,6 +227,10 @@ export async function POST(req: Request) {
   const startMinutes = Number(body?.startMinutes)
   /** A meeting that already happened, written down after the fact. */
   const logged = body?.logged === true
+  /** In person or a video call; a request from before the choice is a video
+      call, as every booking was then. */
+  const format: MeetingFormat = body?.format === "in-person" ? "in-person" : "video"
+  const formatPhrase = MEETING_FORMAT_PHRASE[format]
   const timeOk = logged
     ? Number.isInteger(startMinutes) && startMinutes >= 0 && startMinutes <= 24 * 60 - MEETING_MINUTES
     : bookingStartTimes().includes(startMinutes)
@@ -374,13 +382,16 @@ export async function POST(req: Request) {
     }
 
     const event = await createThesisEvent({
-      summary: `Thesis meeting: ${studentName(student)}`,
+      summary: `Thesis meeting (${formatPhrase}): ${studentName(student)}`,
       description: [
+        format === "video"
+          ? "Video call on Google Meet. The link is on this invitation."
+          : "In person at SailFuture Academy.",
         `Business Thesis meeting with ${studentName(student)}${withNames.length ? ` and ${withNames.join(", ")}` : ""}.`,
         `During the senior class, ${formatSlot(startMinutes)} Eastern.`,
         `Booked by ${bookedBy} in the SailFuture Academy Senior Dashboard.`,
       ].join("\n"),
-      location: "SailFuture Academy",
+      location: MEETING_LOCATION[format],
       start,
       end,
       guests: [...guests.values()],
@@ -388,7 +399,9 @@ export async function POST(req: Request) {
         seniorDashboard: APP_EVENT_TAG,
         studentId,
         bookedBy: lower(session.user.email),
+        [FORMAT_TAG]: format,
       },
+      noMeet: format === "in-person",
     })
 
     // The booking stands whether or not the confirmation goes out.
@@ -398,7 +411,8 @@ export async function POST(req: Request) {
       advisorNames: withNames,
       dateLabel: longDate(date),
       timeLabel: formatSlot(startMinutes),
-      location: "SailFuture Academy",
+      format,
+      location: MEETING_LOCATION[format],
       bookedBy,
       replyTo: lower(session.user.email) || undefined,
       eventUrl: event.htmlLink || undefined,
