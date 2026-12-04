@@ -42,10 +42,14 @@ export const maxDuration = 60
 /** How far ahead meetings are checked. */
 const AHEAD_MS = 120 * 86_400_000
 
+/** The secret as set, without the stray space or line break a paste into
+    Vercel's settings can leave around it. */
+const cronSecret = () => (process.env.CRON_SECRET ?? "").trim()
+
 function authorized(req: Request): boolean {
-  const secret = process.env.CRON_SECRET
+  const secret = cronSecret()
   if (!secret) return false
-  const given = Buffer.from(req.headers.get("authorization") ?? "")
+  const given = Buffer.from((req.headers.get("authorization") ?? "").trim())
   const wanted = Buffer.from(`Bearer ${secret}`)
   return given.length === wanted.length && timingSafeEqual(given, wanted)
 }
@@ -60,7 +64,7 @@ interface Outcome {
 }
 
 export async function GET(req: Request) {
-  if (!process.env.CRON_SECRET) {
+  if (!cronSecret()) {
     return Response.json({ ok: false, error: "CRON_SECRET is not set" }, { status: 503 })
   }
   if (!authorized(req)) return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 })
