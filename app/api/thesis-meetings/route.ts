@@ -67,9 +67,10 @@ import {
  * and neither can a day school attendance has the student out for.
  *
  * POST with `logged: true` records a meeting that already happened instead:
- * any day in the last year or so, at any time. It goes on the calendar with
- * only the student and their thesis advisor on it (they are who met), nobody
- * is emailed, there is no Meet call, and the class-day rules don't apply.
+ * any day in the last year or so, at any time, in person or by video. It goes
+ * on the calendar with only the student and their thesis advisor on it (they
+ * are who met), nobody is emailed, there is no Meet call, and the class-day
+ * rules don't apply.
  */
 export const dynamic = "force-dynamic"
 
@@ -360,13 +361,14 @@ export async function POST(req: Request) {
 
     if (logged) {
       const event = await createThesisEvent({
-        summary: `Thesis meeting: ${studentName(student)}`,
+        summary: `Thesis meeting (${formatPhrase}): ${studentName(student)}`,
         description: [
+          format === "video" ? "Held as a video call." : "Held in person at SailFuture Academy.",
           `Business Thesis meeting with ${studentName(student)}${withNames.length ? ` and ${withNames.join(", ")}` : ""}.`,
           `${longDate(date)}, ${formatSlot(startMinutes)} Eastern.`,
           `Logged after it happened by ${bookedBy} in the SailFuture Academy Senior Dashboard.`,
         ].join("\n"),
-        location: "SailFuture Academy",
+        location: MEETING_LOCATION[format],
         start,
         end,
         guests: [...guests.values()],
@@ -375,6 +377,7 @@ export async function POST(req: Request) {
           studentId,
           bookedBy: lower(session.user.email),
           logged: LOGGED_TAG,
+          [FORMAT_TAG]: format,
         },
         record: true,
       })

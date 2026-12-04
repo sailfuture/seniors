@@ -1320,7 +1320,7 @@ function BookingForm({
 
       <div className="flex flex-col gap-2">
         <Label id="booking-format-label">Where</Label>
-        <FormatField value={format} onChange={setFormat} disabled={saving} />
+        <FormatField labelId="booking-format-label" value={format} onChange={setFormat} disabled={saving} />
         <p className="text-muted-foreground text-xs">
           {format === "video"
             ? "The invitation carries a Google Meet link."
@@ -1349,10 +1349,12 @@ function BookingForm({
 
 /** In person or a video call: one choice, as a segmented control. */
 function FormatField({
+  labelId,
   value,
   onChange,
   disabled,
 }: {
+  labelId: string
   value: MeetingFormat
   onChange: (f: MeetingFormat) => void
   disabled?: boolean
@@ -1366,7 +1368,7 @@ function FormatField({
   return (
     <div
       role="radiogroup"
-      aria-labelledby="booking-format-label"
+      aria-labelledby={labelId}
       className="bg-muted inline-flex w-fit rounded-lg p-[3px]"
     >
       {MEETING_FORMATS.map((f, i) => {
@@ -1573,6 +1575,7 @@ function LogMeetingForm({
   const [date, setDate] = useState("")
   // Meetings are held in class, so that is where the time starts.
   const [time, setTime] = useState(() => toTimeValue(CLASS_MEETING.startMinutes))
+  const [format, setFormat] = useState<MeetingFormat>("in-person")
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -1616,7 +1619,7 @@ function LogMeetingForm({
     if (!row || !date || startMinutes === null || problem || saving) return
     setSaving(true)
     setError(null)
-    const result = await bookThesisMeeting({ studentId, date, startMinutes, logged: true })
+    const result = await bookThesisMeeting({ studentId, date, startMinutes, format, logged: true })
     if (!result.ok) {
       setSaving(false)
       setError(result.error)
@@ -1627,7 +1630,9 @@ function LogMeetingForm({
     )
     void queryClient.invalidateQueries({ queryKey: ["thesis-meetings"] })
     toast.success(`Logged a meeting with ${studentName(row.student)}`, {
-      description: `${formatCalendarDate(date)}, ${formatSlot(startMinutes)}. It’s on the shared calendar, and no one was emailed.`,
+      description: `${formatCalendarDate(date)}, ${formatSlot(startMinutes)}, ${
+        format === "video" ? "video call" : "in person"
+      }. It’s on the shared calendar, and no one was emailed.`,
     })
     onClose()
   }
@@ -1685,6 +1690,11 @@ function LogMeetingForm({
             {startMinutes !== null && date ? `: ${formatSlot(startMinutes)}.` : "."}
           </p>
         )}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label id="log-format-label">Where it happened</Label>
+        <FormatField labelId="log-format-label" value={format} onChange={setFormat} disabled={saving} />
       </div>
 
       {who && <p className="text-muted-foreground text-sm">{who}</p>}
@@ -2661,6 +2671,8 @@ export function MeetingDetailsSheet({
               <dd className="min-w-0">
                 {m.format === "in-person" && !m.meetUrl ? (
                   <span className="font-medium">In person at SailFuture Academy</span>
+                ) : m.logged && m.format === "video" && !m.meetUrl ? (
+                  <span className="font-medium">Held as a video call</span>
                 ) : m.meetUrl ? (
                   <a
                     href={m.meetUrl}

@@ -130,7 +130,7 @@ export interface BookingRequest {
   date: string
   /** One of `bookingStartTimes()`; any time of day for a logged meeting. */
   startMinutes: number
-  /** In person or a video call. Ignored for a logged meeting. */
+  /** In person or a video call. A logged meeting records which it was. */
   format?: MeetingFormat
   /** A meeting that already happened: it is recorded on the calendar and
    *  nobody is emailed. */
