@@ -177,23 +177,25 @@ export function absenceNoticeHtml(n: AbsenceNotice): string {
   const student = escapeHtml(n.studentName)
   const date = escapeHtml(n.dateLabel)
   const lead = n.partial
-    ? `School attendance has <strong>${student}</strong> out for part of <strong>${date}</strong>, the day of a booked Business Thesis meeting.`
-    : `School attendance has <strong>${student}</strong> out of school on <strong>${date}</strong>, the day of a booked Business Thesis meeting.`
+    ? `<strong>${student}</strong> is absent from school for part of <strong>${date}</strong> and may not be able to attend their Business Thesis meeting that day.`
+    : `<strong>${student}</strong> is absent from school on <strong>${date}</strong> and won’t be able to attend their Business Thesis meeting that day.`
   const advice = n.partial
     ? n.format === "video"
       ? `${student} may still be in class at the meeting time. Please check with the senior class teachers before the call.`
       : `${student} may still be in class at the meeting time. If you are coming in for it, please check with the senior class teachers first.`
     : n.format === "video"
-      ? `The meeting is still on the calendar in case that changes. Please check with the senior class teachers before joining the call.`
-      : `The meeting is still on the calendar in case that changes. If you were coming in for it, please don’t make the trip without checking with the senior class teachers first.`
+      ? `The meeting is still on the calendar for now, but please don’t plan on joining the call unless you hear otherwise from the senior class teachers.`
+      : `The meeting is still on the calendar for now, but please don’t make the trip in unless you hear otherwise from the senior class teachers.`
   return renderBrandedEmail({
-    title: "Student out for a thesis meeting",
+    title: "Student Absent for Thesis Meeting",
     subtitle: `${n.studentName} · ${n.dateLabel}${n.format ? ` · ${MEETING_TYPE[n.format]}` : ""}`,
-    preheader: `${n.studentName} is out ${n.partial ? "for part of" : "on"} ${n.dateLabel}`,
+    preheader: n.partial
+      ? `${n.studentName} is absent for part of ${n.dateLabel} and may miss their thesis meeting`
+      : `${n.studentName} is absent on ${n.dateLabel} and won’t be at their thesis meeting`,
     paragraphs: [
       lead,
       advice,
-      `<strong>${escapeHtml(n.studentFirstName)}</strong>, if you will be in class for this meeting after all, reply to this email so your teachers know.`,
+      `<strong>${escapeHtml(n.studentFirstName)}</strong>, if you will be at school for this meeting after all, reply to this email so your teachers know.`,
     ],
     tiles: [
       { label: "Student", body: n.studentName },
@@ -206,16 +208,19 @@ export function absenceNoticeHtml(n: AbsenceNotice): string {
       {
         label: "Attendance",
         body: n.partial
-          ? "Out for part of the day"
+          ? "Absent for part of the day"
           : n.markedToday
-            ? "Marked out today"
-            : `Out ${n.outLabel}`,
+            ? "Marked absent today"
+            : `Absent ${n.outLabel}`,
       },
     ],
     cta: { label: "Open the Schedule page", url: `${APP_URL}/schedule` },
     footnote: `To cancel this meeting and book another class day, open the <a href="${APP_URL}/schedule" style="color:#0d2345;">Schedule page</a> in the SailFuture Academy Senior Dashboard. This notice comes from the school’s attendance records and is sent once per meeting. Replies go to the senior class teachers.`,
   })
 }
+
+/** Copied on every absence notice, on top of the student and their adults. */
+const ABSENCE_CC = ["mlong@sailfuture.org"]
 
 /** Sends the notice. Returns an error message, or null when it went. */
 export async function sendAbsenceNotice(n: AbsenceNotice): Promise<string | null> {
@@ -227,8 +232,12 @@ export async function sendAbsenceNotice(n: AbsenceNotice): Promise<string | null
     const { error } = await new Resend(apiKey).emails.send({
       from: FROM,
       to,
+      // Always copied on absence notices.
+      ...(ABSENCE_CC.some((cc) => !to.includes(cc))
+        ? { cc: ABSENCE_CC.filter((cc) => !to.includes(cc)) }
+        : {}),
       ...(n.replyTo?.length ? { replyTo: n.replyTo } : {}),
-      subject: `Student out: ${n.studentName}, thesis meeting ${n.dateLabel}`,
+      subject: `Student Absent for Thesis Meeting: ${n.studentName}, ${n.dateLabel}`,
       html: absenceNoticeHtml(n),
     })
     return error ? error.message : null
