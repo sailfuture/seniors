@@ -40,6 +40,7 @@ import { cn } from "@/lib/utils"
 import { CommentComposer } from "./comment-composer"
 import { TeacherEssayAnnotator } from "./teacher-essay-annotator"
 import { RichTextDisplay } from "./rich-text-display"
+import { RichTextEditor } from "./rich-text-editor"
 import {
   FieldActivityStream,
   groupResolvedThreads,
@@ -60,6 +61,9 @@ import {
 import { useBumpSidebar } from "@/lib/refresh-context"
 import { fetchResponseVersions, postResponseVersion, type ResponseVersion } from "@/lib/response-versions"
 import { cachedFetch, studentFetch } from "@/lib/cached-fetch"
+
+/** The read-only essay never saves, so its change handler does nothing. */
+const noop = () => {}
 
 const STUDENTS_ENDPOINT =
   "https://xsc3-mvx7-r86m.n7e.xano.io/api:fJsHVIeC/get_active_students_email"
@@ -460,7 +464,7 @@ export function TeacherEssayReviewPage({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <BackButton href={backHref} preferHistory={!explicitBack} />
         <div className="flex items-center gap-2">
-          {canAnnotate && (
+          {hasEssay && (
             <Button
               variant="outline"
               size="sm"
@@ -510,8 +514,8 @@ export function TeacherEssayReviewPage({
       {hasEssay && !canAnnotate && (
         <div className="bg-muted/50 text-muted-foreground mt-4 flex items-center gap-2 rounded-lg border px-4 py-3 text-sm">
           <HugeiconsIcon icon={SentIcon} strokeWidth={2} className="size-4 shrink-0 text-blue-500" />
-          The student is still editing this essay, so inline editing and comments are disabled. You can leave overall
-          feedback below.
+          The student is still editing this essay, so you can read its highlighted comments but not add new ones or
+          edit the text. You can leave overall feedback below.
         </div>
       )}
 
@@ -545,13 +549,45 @@ export function TeacherEssayReviewPage({
             }}
           />
         ) : (
-          <div className="rounded-xl border bg-white px-6 py-8 sm:px-12 sm:py-10 dark:bg-card">
-            {hasEssay ? (
-              <RichTextDisplay raw={value} showComments />
-            ) : (
+          hasEssay ? (
+            // Not yet locked (still drafting, or sent back for revision): the
+            // essay stays read-only so nothing is saved over the student's
+            // draft, but every highlight still opens its comment thread. A
+            // static render here showed the yellow highlights with no way to
+            // read them, which is what thesis advisors ran into after a
+            // revision request.
+            <RichTextEditor
+              key={`${response.id}-readonly-${restoreNonce}`}
+              className="rounded-lg border bg-white dark:bg-card"
+              value={value}
+              onChange={noop}
+              disabled
+              minHeightClass="min-h-0"
+              bodyClassName="px-6 py-8 sm:px-12 sm:py-10"
+              showThreadList
+              commentsSheetOpen={commentsOpen}
+              onCommentsSheetOpenChange={setCommentsOpen}
+              showCommentsButton={false}
+              onCommentCounts={handleCommentCounts}
+              comments={{
+                commentsEndpoint: cfg.commentsEndpoint,
+                sectionIdField: F.sectionId,
+                studentId,
+                sectionId,
+                fieldName: question.field_name,
+                templateId: question.id,
+                templateIdField: F.templateId,
+                viewer: "teacher",
+                authorName: teacherName,
+                teachersId,
+                advisorsId,
+              }}
+            />
+          ) : (
+            <div className="rounded-xl border bg-white px-6 py-8 sm:px-12 sm:py-10 dark:bg-card">
               <p className="text-muted-foreground text-sm italic">This essay is empty.</p>
-            )}
-          </div>
+            </div>
+          )
         )}
       </div>
 
