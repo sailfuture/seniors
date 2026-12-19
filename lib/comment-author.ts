@@ -77,3 +77,61 @@ export function loggedCommentAuthor(
   )
   return eventActorName(match, keepAdvisorTag)
 }
+
+/** Who wrote a comment, as a stable key: one per staff member, one per
+ *  thesis advisor, and one for the student. Rows that carry neither id (old
+ *  Life Map comments) share "unknown". */
+export function commentAuthorKey(c: AuthoredComment & { teachers_id?: unknown; isStudentReply?: unknown }): string {
+  if (c.isStudentReply === true) return "student"
+  const advisorId = Number(c.advisors_id ?? 0)
+  if (advisorId > 0) return `advisor:${advisorId}`
+  const staffId = c.teachers_id
+  if (staffId != null && String(staffId) !== "" && String(staffId) !== "0") return `staff:${staffId}`
+  return "unknown"
+}
+
+/** The signed-in reviewer or student, as far as comment ownership goes. */
+export interface CommentViewer {
+  viewer: "teacher" | "student"
+  teachersId?: string | number | null
+  advisorsId?: number | string | null
+}
+
+/** Whether this comment was written by the person viewing it: a student's own
+ *  reply, a staff member's comment (same teachers_id), or a thesis advisor's
+ *  (same advisors_id). Comments with no author id belong to nobody. */
+export function isOwnComment(
+  c: AuthoredComment & { teachers_id?: unknown; isStudentReply?: unknown },
+  me: CommentViewer
+): boolean {
+  const key = commentAuthorKey(c)
+  if (me.viewer === "student") return key === "student"
+  if (key === "student") return false
+  const advisorId = Number(me.advisorsId ?? 0)
+  if (advisorId > 0) return key === `advisor:${advisorId}`
+  return me.teachersId != null && String(me.teachersId) !== "" && key === `staff:${me.teachersId}`
+}
+
+/** Highlight colors as RGB triples, read by the `--rt-c` variable in
+ *  globals.css. Amber first, so a single reviewer's highlights look as they
+ *  always have. */
+export const COMMENT_AUTHOR_COLORS = [
+  "245 158 11", // amber
+  "14 165 233", // sky
+  "244 63 94", // rose
+  "16 185 129", // emerald
+  "139 92 246", // violet
+  "249 115 22", // orange
+  "20 184 166", // teal
+  "217 70 239", // fuchsia
+] as const
+
+/** One color per author, in the order the authors first appear. */
+export function assignAuthorColors(keysInOrder: string[]): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const key of keysInOrder) {
+    if (out.has(key)) continue
+    out.set(key, COMMENT_AUTHOR_COLORS[out.size % COMMENT_AUTHOR_COLORS.length])
+  }
+  return out
+}

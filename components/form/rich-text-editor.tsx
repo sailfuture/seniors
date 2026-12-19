@@ -50,6 +50,10 @@ import { parseRichText, serializeRichText, type RichTextDoc } from "@/lib/rich-t
 import { richTextExtensions } from "@/lib/rich-text-extensions"
 import { COMMENT_MARK_NAME } from "@/lib/rich-text-comment-mark"
 import { useInlineComments, generateThreadId, type InlineThread } from "@/lib/inline-comments"
+import { assignAuthorColors, commentAuthorKey, commentStaffName, isOwnComment } from "@/lib/comment-author"
+import { advisorName } from "@/lib/advisors"
+import { useAdvisors } from "@/lib/queries"
+import type { Comment } from "@/lib/form-types"
 import { Plugin, PluginKey } from "@tiptap/pm/state"
 import { Decoration, DecorationSet } from "@tiptap/pm/view"
 import { blocksSubmission } from "@/lib/writing-check"
@@ -624,6 +628,44 @@ export function RichTextEditor({
 
   const viewer = comments?.viewer ?? "student"
 
+  // Color-code highlights by who started each thread: one color per author,
+  // handed out in the order their first thread was written, so a lone
+  // reviewer keeps the familiar amber.
+  const threadsByAge = [...inline.threads.values()].sort(
+    (a, b) => threadStartedAt(a) - threadStartedAt(b)
+  )
+  const authorColors = assignAuthorColors(threadsByAge.map(threadAuthorKey))
+  const needsAdvisorNames = [...authorColors.keys()].some((k) => k.startsWith("advisor:"))
+  const advisorDirectory = useAdvisors({ enabled: commentsEnabled && needsAdvisorNames }).data
+  const authorLabel = (key: string, sample?: Comment): string => {
+    if (key === "student") return "Student"
+    if (key.startsWith("advisor:")) {
+      const id = Number(key.slice("advisor:".length))
+      const a = advisorDirectory?.find((x) => Number(x.id) === id)
+      return a ? advisorName(a) : "Thesis advisor"
+    }
+    return (sample && commentStaffName(sample)) || "Teacher"
+  }
+  const authors = [...authorColors.entries()].map(([key, color]) => ({
+    key,
+    color,
+    name: authorLabel(
+      key,
+      threadsByAge.flatMap((t) => t.comments).find((c) => commentAuthorKey(c) === key)
+    ),
+  }))
+  const colorForComment = (c: Comment) => authorColors.get(commentAuthorKey(c))
+  const threadColor = (t: InlineThread | undefined) => (t ? authorColors.get(threadAuthorKey(t)) : undefined)
+  // Per-thread highlight color, read by the --rt-c variable in globals.css.
+  // Thread ids are generated as t_<letters/digits>; anything else is skipped
+  // so nothing odd ends up in the stylesheet.
+  const highlightCss = threadsByAge
+    .filter((t) => /^[A-Za-z][A-Za-z0-9_-]*$/.test(t.threadId))
+    .map((t) => `.rt-comment[data-thread-id=${t.threadId}]{--rt-c:${threadColor(t)}}`)
+    .join("\n")
+  const me = { viewer, teachersId: comments?.teachersId, advisorsId: comments?.advisorsId }
+  const canEditComment = (c: Comment) => isOwnComment(c, me)
+
   // Resolved threads keep their history: the highlight is gone from the
   // document, but the exchange stays browsable from the sheet.
   const resolvedThreads =
@@ -698,6 +740,7 @@ export function RichTextEditor({
 
   return (
     <div className={cn("flex flex-col", className)}>
+      {commentsEnabled && highlightCss && <style>{highlightCss}</style>}
       {showToolbar ? (
         <EditorToolbar
           editor={editor}
@@ -834,6 +877,20 @@ export function RichTextEditor({
                     Resolved ({resolvedThreads.length})
                   </button>
                 </div>
+                {authors.length > 1 && (
+                  <div className="text-muted-foreground mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                    {authors.map((a) => (
+                      <span key={a.key} className="inline-flex items-center gap-1.5">
+                        <span
+                          className="size-2.5 rounded-sm"
+                          style={{ backgroundColor: `rgb(${a.color} / 0.6)` }}
+                          aria-hidden
+                        />
+                        {a.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </>
             )}
             <SheetDescription className="sr-only">
@@ -855,6 +912,13 @@ export function RichTextEditor({
               canResolve={!disabled && !inline.threads.get(sheetThreadId)?.resolved}
               onReply={(note) => inline.reply(sheetThreadId, note).then((c) => !!c)}
               onMarkRead={inline.markRead}
+              canEditComment={canEditComment}
+              onEditComment={async (commentId, note) => {
+                const ok = await inline.editComment(commentId, note)
+                if (!ok) toast.error("Couldn't save your edit. Please try again.")
+                return ok
+              }}
+              authorColorFor={colorForComment}
               onDeleteComment={
                 viewer === "teacher"
                   ? (commentId) => deleteThreadComment(sheetThreadId, commentId)
@@ -894,6 +958,8 @@ export function RichTextEditor({
                         key={thread.threadId}
                         thread={thread}
                         quote={quote}
+                        color={threadColor(thread)}
+                        author={authorLabel(threadAuthorKey(thread), threadStarter(thread))}
                         hasUnread={hasUnread}
                         onOpen={() => openThreadInSheet(thread.threadId)}
                       />
@@ -910,6 +976,8 @@ export function RichTextEditor({
                     key={thread.threadId}
                     thread={thread}
                     quote={thread.comments.find((c) => c.quote)?.quote ?? undefined}
+                    color={threadColor(thread)}
+                    author={authorLabel(threadAuthorKey(thread), threadStarter(thread))}
                     resolved
                     onOpen={() => openThreadInSheet(thread.threadId)}
                   />
@@ -921,6 +989,29 @@ export function RichTextEditor({
       </Sheet>
     </div>
   )
+}
+
+function commentMs(v: Comment["created_at"]): number {
+  if (v == null) return 0
+  if (typeof v === "number") return v
+  if (/^\d+$/.test(String(v))) return Number(v)
+  const p = Date.parse(String(v))
+  return isNaN(p) ? 0 : p
+}
+
+function threadStartedAt(t: InlineThread): number {
+  const first = t.comments.reduce((m, c) => Math.min(m, commentMs(c.created_at) || Infinity), Infinity)
+  return Number.isFinite(first) ? first : 0
+}
+
+/** The reviewer who opened the thread (its first non-student message). */
+function threadStarter(t: InlineThread): Comment | undefined {
+  return t.comments.find((c) => c.isStudentReply !== true) ?? t.comments[0]
+}
+
+function threadAuthorKey(t: InlineThread): string {
+  const first = threadStarter(t)
+  return first ? commentAuthorKey(first) : "unknown"
 }
 
 function formatThreadDate(ms: number): string {
@@ -998,12 +1089,18 @@ function ThreadListEntry({
   quote,
   hasUnread = false,
   resolved = false,
+  color,
+  author,
   onOpen,
 }: {
   thread: InlineThread
   quote?: string
   hasUnread?: boolean
   resolved?: boolean
+  /** The thread author's highlight color (RGB triple). */
+  color?: string
+  /** Who opened the thread. */
+  author?: string
   onOpen: () => void
 }) {
   const last = thread.comments[thread.comments.length - 1]
@@ -1015,6 +1112,13 @@ function ThreadListEntry({
       className="hover:bg-muted/40 block w-full px-6 py-3 text-left transition-colors"
     >
       <p className="flex items-center gap-2 text-sm">
+        {color && (
+          <span
+            className="size-2.5 shrink-0 rounded-sm"
+            style={{ backgroundColor: `rgb(${color} / ${resolved ? 0.3 : 0.6})` }}
+            aria-hidden
+          />
+        )}
         <span
           className={cn(
             "min-w-0 flex-1 truncate font-medium",
@@ -1033,7 +1137,7 @@ function ThreadListEntry({
         ) : (
           <span className="font-medium text-blue-600">Open</span>
         )}
-        {last?.teacher_name && <> &middot; {last.teacher_name}</>}
+        {(author || last?.teacher_name) && <> &middot; {author || last?.teacher_name}</>}
         {" · "}
         {formatThreadDate(thread.lastAt)}
         {" · "}
@@ -1056,6 +1160,9 @@ function SheetThreadView({
   canResolve,
   onReply,
   onMarkRead,
+  canEditComment,
+  onEditComment,
+  authorColorFor,
   onDeleteComment,
   onResolve,
   onShowInEssay,
@@ -1066,6 +1173,11 @@ function SheetThreadView({
   canResolve: boolean
   onReply: (note: string) => Promise<boolean>
   onMarkRead: (commentId: number) => void
+  /** Whether the viewer wrote a message, so may edit it. */
+  canEditComment?: (c: Comment) => boolean
+  onEditComment?: (commentId: number, note: string) => Promise<boolean>
+  /** Author highlight color for each message's name line. */
+  authorColorFor?: (c: Comment) => string | undefined
   /** Teacher-side: delete one message (confirmation handled in the stream). */
   onDeleteComment?: (commentId: number) => Promise<void>
   onResolve: () => Promise<void>
@@ -1121,6 +1233,9 @@ function SheetThreadView({
           viewer={viewer}
           onMarkRead={onMarkRead}
           onDelete={onDeleteComment}
+          canEdit={canEditComment}
+          onEdit={onEditComment}
+          authorColorFor={authorColorFor}
           autoMarkRead={viewer === "student"}
           scrollToLatest
         />

@@ -210,8 +210,10 @@ body {
    the commented text plain — highlights never leak onto the shared page. */
 .tiptap .rt-comment,
 .rt-comments-visible .rt-comment {
-  background: rgba(245, 158, 11, 0.22);
-  border-bottom: 2px solid rgba(245, 158, 11, 0.7);
+  /* --rt-c is the comment author's color (RGB triple), set per thread by the
+     editor so each reviewer's highlights read differently. Amber otherwise. */
+  background: rgb(var(--rt-c, 245 158 11) / 0.22);
+  border-bottom: 2px solid rgb(var(--rt-c, 245 158 11) / 0.7);
   border-radius: 2px;
   /* Vertical padding on an inline span grows its paint and hit area WITHOUT
      changing the line box — consecutive wrapped lines of a highlight meet
@@ -225,15 +227,15 @@ body {
 }
 .tiptap .rt-comment:hover,
 .rt-comments-visible .rt-comment:hover {
-  background: rgba(245, 158, 11, 0.36);
+  background: rgb(var(--rt-c, 245 158 11) / 0.36);
 }
 /* The highlight whose thread is open (or was just jumped to). Deeper fill
    plus a ring so the selected passage is unmistakable among its neighbors. */
 .tiptap .rt-comment.rt-comment-active,
 .rt-comments-visible .rt-comment.rt-comment-active {
-  background: rgba(245, 158, 11, 0.55);
-  border-bottom-color: rgb(180, 83, 9);
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.55);
+  background: rgb(var(--rt-c, 245 158 11) / 0.5);
+  border-bottom-color: rgb(var(--rt-c, 245 158 11));
+  box-shadow: 0 0 0 2px rgb(var(--rt-c, 245 158 11) / 0.55);
   border-radius: 3px;
 }
 

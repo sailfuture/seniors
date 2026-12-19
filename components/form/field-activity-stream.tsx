@@ -19,9 +19,12 @@ import {
   CheckmarkCircle02Icon,
   CircleIcon,
   Delete02Icon,
+  PencilEdit02Icon,
   SentIcon,
 } from "@hugeicons/core-free-icons"
 import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
+import { Textarea } from "@/components/ui/textarea"
 import { Linkify } from "@/components/linkify"
 import type { Comment } from "@/lib/form-types"
 import type { ResponseEvent } from "@/lib/response-events"
@@ -131,6 +134,9 @@ export function FieldActivityStream({
   responseStatus,
   lastEdited,
   onDelete,
+  canEdit,
+  onEdit,
+  authorColorFor,
   onMarkRead,
   autoMarkRead = false,
   scrollToLatest = false,
@@ -149,6 +155,12 @@ export function FieldActivityStream({
   lastEdited?: string | number | null
   /** Teacher-side: delete a comment (confirmation handled here). */
   onDelete?: (commentId: number) => Promise<void>
+  /** Whether the viewer wrote this comment and may change its text. */
+  canEdit?: (c: Comment) => boolean
+  /** Save a new text for one comment; resolves false when the save failed. */
+  onEdit?: (commentId: number, note: string) => Promise<boolean>
+  /** The author's highlight color (an RGB triple), shown as a dot by their name. */
+  authorColorFor?: (c: Comment) => string | undefined
   /** Student-side: mark an unread teacher comment as read. */
   onMarkRead?: (commentId: number) => void
   /**
@@ -168,6 +180,27 @@ export function FieldActivityStream({
 }) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
   const [deleting, setDeleting] = useState(false)
+  // One comment at a time can be in edit mode.
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editText, setEditText] = useState("")
+  const [savingEdit, setSavingEdit] = useState(false)
+
+  const startEdit = (c: Comment) => {
+    if (c.id == null) return
+    setEditingId(c.id)
+    setEditText(c.note ?? "")
+  }
+  const cancelEdit = () => {
+    setEditingId(null)
+    setEditText("")
+  }
+  const saveEdit = async () => {
+    if (editingId == null || !onEdit || !editText.trim() || savingEdit) return
+    setSavingEdit(true)
+    const ok = await onEdit(editingId, editText.trim())
+    setSavingEdit(false)
+    if (ok) cancelEdit()
+  }
 
   // Who wrote each reviewer comment: the staff row it links to, else the
   // review log's entry for the same moment, else the advisor it carries. The
@@ -340,21 +373,61 @@ export function FieldActivityStream({
                     : fieldLabelFor(c.field_name) ?? c.field_name}
                 </div>
               )}
-              <BubbleContent
-                className={cn(
-                  // Revision reads as a light bubble with a red border only —
-                  // the text stays black like every other comment.
-                  isRevision && "border-red-300 bg-gray-50 dark:border-red-400/40 dark:bg-muted/40"
-                )}
-              >
-                <Linkify text={c.note} />
-              </BubbleContent>
+              {editingId != null && editingId === c.id ? (
+                <div className="w-full min-w-[16rem] space-y-1.5">
+                  <Textarea
+                    autoFocus
+                    value={editText}
+                    onChange={(e) => setEditText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault()
+                        saveEdit()
+                      } else if (e.key === "Escape") {
+                        cancelEdit()
+                      }
+                    }}
+                    rows={3}
+                    className="text-sm"
+                  />
+                  <div className={cn("flex gap-1.5", align === "end" && "justify-end")}>
+                    <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={cancelEdit} disabled={savingEdit}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={saveEdit}
+                      disabled={!editText.trim() || savingEdit || editText.trim() === (c.note ?? "").trim()}
+                    >
+                      {savingEdit ? "Saving…" : "Save"}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <BubbleContent
+                  className={cn(
+                    // Revision reads as a light bubble with a red border only —
+                    // the text stays black like every other comment.
+                    isRevision && "border-red-300 bg-gray-50 dark:border-red-400/40 dark:bg-muted/40"
+                  )}
+                >
+                  <Linkify text={c.note} />
+                </BubbleContent>
+              )}
               <div
                 className={cn(
                   "text-muted-foreground mt-1 flex items-center gap-1.5 text-[11px]",
                   align === "end" && "flex-row-reverse"
                 )}
               >
+                {authorColorFor?.(c) && (
+                  <span
+                    className="size-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: `rgb(${authorColorFor(c)})` }}
+                    aria-hidden
+                  />
+                )}
                 <span className="font-medium">{authorName}</span>
                 {ts > 0 && (
                   <>
@@ -367,6 +440,17 @@ export function FieldActivityStream({
                     <span>&middot;</span>
                     <span>Read {readTime}</span>
                   </>
+                )}
+                {onEdit && c.id != null && editingId !== c.id && canEdit?.(c) && (
+                  <button
+                    type="button"
+                    onClick={() => startEdit(c)}
+                    className="text-muted-foreground/40 hover:bg-muted hover:text-foreground inline-flex size-4 items-center justify-center rounded transition-colors md:opacity-0 md:group-hover/bubble:opacity-100"
+                    title="Edit"
+                    aria-label="Edit comment"
+                  >
+                    <HugeiconsIcon icon={PencilEdit02Icon} strokeWidth={2} className="size-3" />
+                  </button>
                 )}
                 {viewer === "teacher" && onDelete && c.id != null && (
                   <button

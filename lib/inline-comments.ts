@@ -208,6 +208,28 @@ export function useInlineComments({
     [commentsEndpoint]
   )
 
+  /** Change the text of one message. Only the note changes; the author,
+   *  thread and timestamps stay as they were. */
+  const editComment = useCallback(
+    async (commentId: number, note: string): Promise<boolean> => {
+      const text = note.trim()
+      if (!text) return false
+      try {
+        const res = await fetch(`${commentsEndpoint}/${commentId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note: text }),
+        })
+        if (!res.ok) return false
+        setComments((prev) => prev.map((c) => (c.id === commentId ? { ...c, note: text } : c)))
+        return true
+      } catch {
+        return false
+      }
+    },
+    [commentsEndpoint]
+  )
+
   const markRead = useCallback(
     async (commentId: number) => {
       const now = new Date().toISOString()
@@ -261,5 +283,5 @@ export function useInlineComments({
     [commentsEndpoint, comments]
   )
 
-  return { threads, loading, createThread, reply, markRead, resolveThread, deleteComment }
+  return { threads, loading, createThread, reply, markRead, resolveThread, deleteComment, editComment }
 }
